@@ -267,10 +267,16 @@ random_walk:: proc() -> [WORLD_TILE_AMOUNT]Tile {
         x+=1
     }
     pos := [2]int{0,0}
-
-    for pos.x > WORLD_WIDTH && pos.y < WORLD_HEIGHT {
-
-        switch rl.GetRandomValue(0,4) {
+    path := make([dynamic][2]int)
+    defer delete(path)
+    last_roll:i32 = 1 // we set as 1 because we know we dont want to go in the -1 dir.
+    for pos.x < WORLD_WIDTH-1 && pos.y < WORLD_HEIGHT-1 {
+        choice := rl.GetRandomValue(0,4)
+        for choice == last_roll {
+            choice = rl.GetRandomValue(0,4)
+        }
+        last_roll = choice // we know that we dont get dupes
+        switch choice {
         case 0:
             pos.x +=1
         case 1:
@@ -281,13 +287,24 @@ random_walk:: proc() -> [WORLD_TILE_AMOUNT]Tile {
             pos.y -= 1
         } // could do 0 and 3 because no going same direction
         if pos.x < 0 {
-            pos.x =0
+            pos.x = 0
         }
         if pos.y < 0 {
-            pos.y =0
+            pos.y = 0
         }
-    }
+        append(&path,pos)
 
+    }
+    fmt.printf("%d",len(path))
+    //todo apply the path to the tiles
+    for i := 0; i< len(path);i+=1 {
+        tile := path[i]
+        index := tile.x+tile.y*WORLD_WIDTH
+        if index > WORLD_TILE_AMOUNT {
+            fmt.printfln("%d %d %d",tile.x,tile.y,index)
+        }
+        tiles[index].tile_type = .path
+    }
 
     return tiles
 }
