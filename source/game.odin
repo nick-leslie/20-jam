@@ -1,3 +1,4 @@
+package game
 /*
 This file is the starting point of your game.
 
@@ -25,15 +26,15 @@ then this whole package is just treated as a normal Odin package. No DLL is
 created.
 */
 
-package game
-
+// import "core:c"
 import "base:runtime"
 // import "core:path"
 import "core:fmt"
 import "core:math/linalg"
 import rl "vendor:raylib"
 import clay "libs/clay"
-
+// import "core:slice/heap"
+import "core:container/priority_queue"
 PIXEL_WINDOW_HEIGHT :: TILE_SIZE * 20
 
 WORLD_WIDTH  :: 25
@@ -46,17 +47,30 @@ Game_Memory :: struct {
 	towers:[127]Tower,//the max pos of i8
 	current_game_time:f32,
 	gold:i32,
-	game_state:Game_State,
+	game_state:Game_State, // does this work
 	cam_pos:rl.Vector2,
 	clay_arena:clay.Arena,
 }
 // should this be a union
-Game_State :: enum {
+Game_State :: union {
     Main_Menu,
     Level,
     Simulation,
     Wave_Cutscene,
 }
+Main_Menu :: struct {}
+// does this suck that we have an enum and a union yes.
+// but I cant figure out how to do it without this in a nice clean way
+tower_placement_state :: enum {
+    NoTower,
+    Archer_Tower,
+    Wizard_Tower,
+}
+Level :: struct {
+    tower_placement_state:tower_placement_state,
+}
+Simulation :: struct {}
+Wave_Cutscene :: struct {}
 
 Tile :: struct {
     using pos:[2]i32, // we only store col and row bc we can then translate into world space
@@ -96,6 +110,10 @@ Wizard_Tower :: struct {
 Buff_Tower :: struct {
 
 }
+// I think that this is also a cool way to plan for later
+House_Tower :: struct {
+    gold_per_wave:i32,
+}
 
 g: ^Game_Memory
 
@@ -113,10 +131,10 @@ setup :: proc() {
 
 	g^ = Game_Memory{
         run=true,
-        tiles=random_walk(),
+        tiles=generate_world(5),
         current_game_time=20.0,
         gold=100,
-        game_state=.Level,
+        game_state=Level{},
         cam_pos=rl.Vector2{(WORLD_WIDTH/2)*TILE_SIZE + (TILE_SIZE/2),(WORLD_HEIGHT/2)*TILE_SIZE + (TILE_SIZE/2)},
         clay_arena=arena,// todo do we want to draw centred
 	}
@@ -127,19 +145,47 @@ update :: proc() {
     //     { mouse_pos_x, mouse_pos_y },
     //     is_mouse_down,
     // )
-	switch g.game_state {
-	case .Main_Menu:
+	switch &l in g.game_state {
+	case Main_Menu:
         fmt.printfln("in main menue")
         // fmt.printf("")
-	case .Level:
+	case Level:
         g.current_game_time -= rl.GetFrameTime()
         if g.current_game_time < 0 {
-            g.game_state = .Simulation
+            g.game_state = Simulation{}
         }
-	case .Simulation:
+        switch l.tower_placement_state {
+        case.NoTower:
+            if rl.IsKeyPressed(.ONE){
+                l.tower_placement_state = .Archer_Tower
+            } else if rl.IsKeyPressed(.TWO) {
+                l.tower_placement_state = .Wizard_Tower
+            }
+        case.Archer_Tower:
+            if rl.IsKeyPressed(.ONE){
+                l.tower_placement_state = .NoTower
+            } else if rl.IsKeyPressed(.TWO) {
+                l.tower_placement_state = .Wizard_Tower
+            }
+
+            if rl.IsMouseButtonPressed(.LEFT) {
+                fmt.printfln("placing archer tower")
+            }
+        case.Wizard_Tower:
+            if rl.IsKeyPressed(.ONE){
+                l.tower_placement_state = .Archer_Tower
+            } else if rl.IsKeyPressed(.TWO) {
+                l.tower_placement_state = .NoTower
+            }
+            if rl.IsMouseButtonPressed(.LEFT) {
+                fmt.printfln("placing wizzard tower")
+            }
+        }
+
+	case Simulation:
 	    fmt.printfln("in simulation")
 		//we need to simulate all of the wave in one shot
-	case .Wave_Cutscene:
+	case Wave_Cutscene:
         fmt.printfln("cutscene")
         // fmt.printf("")
 	}
@@ -171,10 +217,10 @@ draw :: proc() {
 	input = linalg.normalize0(input)
 	g.cam_pos += input * rl.GetFrameTime() * 100
 
-	switch g.game_state {
-	case .Main_Menu:
+	switch l in g.game_state {
+	case Main_Menu:
 	    rl.DrawText(fmt.ctprintf("main menu"), 5, 5, 8, rl.WHITE)
-	case .Level:
+	case Level:
     	rl.BeginMode2D(game_camera())
         for i:i32 = 0; i < WORLD_TILE_AMOUNT; i +=1 {
             draw_tile(g.tiles[i] )
@@ -189,8 +235,8 @@ draw :: proc() {
 
     	rl.EndMode2D()
 
-	case .Wave_Cutscene:
-	case .Simulation:
+	case Wave_Cutscene:
+	case Simulation:
 	    // todo draw the simulation menue.
 	}
 
@@ -236,16 +282,126 @@ ui_camera :: proc() -> rl.Camera2D {
 //
 //
 
-generate_world :: proc() {
+generate_world :: proc(checkpoint_num:int) -> [WORLD_TILE_AMOUNT]Tile {
+   	tiles := [WORLD_HEIGHT*WORLD_HEIGHT]Tile{}
+    x:i32 = 0
+    y:i32 = 0
+    for i:i32 = 0; i < WORLD_TILE_AMOUNT; i +=1 {
+        if i % WORLD_WIDTH == 0 {
+            y += 1
+            x = 0
+        }
+        // todo replace with a draw tile
+        tiles[i] = Tile {
+            x=x,
+            y=y,
+            sprite_offset=0,
+            tower_index=-1,
+            tile_type=.grass,
+        }
+        x+=1
+    }
     // start with wave funtion collaps to gennerate surounding world
     // forests lakes etc
 
-    // sample random checkpoints
+    // sample random checkpoints make it always ether left to right or top to bottem. then sample at random x and y. add an order to points
+    for i := 0; i< checkpoint_num; i+=1 {
+        // my funtional brain tells me this is bad but my impartive brain says go off twin I see no problems reusing x and y
+        x = rl.GetRandomValue(0,WORLD_WIDTH-1)
+        y = rl.GetRandomValue(0,WORLD_HEIGHT-1)
+        tile_index := x + y * WORLD_WIDTH
+        tiles[tile_index].tile_type = .path
+    }
 
     // use a* to route to checkpoints
+    return tiles
 }
 
 // algos
+//
+AStarTile :: struct {
+    using pos: [2]int,
+    f_score:int,
+}
+min_compare :: proc(a:AStarTile,b:AStarTile) -> bool {
+    return a.f_score > b.f_score // make this a min heap
+}
+
+swap:: proc(q: []$T, i, j: int) {
+    tmp := q[i]
+    q[i] = q[t]
+    q[t] = tmp
+}
+a_star :: proc(world:[WORLD_TILE_AMOUNT]Tile,goal:[2]int) {
+    //use priority queue see if there is a swap implmentaton given
+    open_set := priority_queue.Priority_Queue(AStarTile) {}
+    priority_queue.init(&open_set,min_compare,swap)
+    priority_queue.push(&open_set,AStarTile {
+        [2]int{0,0},
+        0,
+    })
+    defer priority_queue.destroy(&open_set)
+
+
+    came_from := make(map[[2]int][2]int)
+    defer delete(came_from)
+
+    gscore := make(map[[2]int]int) // we need to set the default value to infinity figure out how to do this
+    defer delete(gscore)
+
+    fscore := make(map[[2]int]int)
+    defer delete(fscore)
+
+    for priority_queue.len(open_set) > 0 {
+        current := priority_queue.pop(&open_set)
+        if current.pos == goal {
+            // todo reconstruct path
+        }
+        for x := 0; x<2; x+=1 {
+            for y := 0; y<2; y+=1 {
+                current_gscore := gscore[current.pos]
+                tentative_gscore := current_gscore + distance(
+                    world[current.x + current.y * WORLD_WIDTH],
+                    world[(current.x+x) + (current.y + y) * WORLD_WIDTH],
+                )
+                neighbor_pos :=[2]int{current.x+x,current.y+y}
+                neighbor_score,ok := gscore[neighbor_pos]
+                if tentative_gscore < neighbor_score || ok == false {
+                    came_from[neighbor_pos] = current
+                    gscore[neighbor_pos] = tentative_gscore
+                    neighbor_Fscore := tentative_gscore + h(world[(current.x+x) + (current.y + y) * WORLD_WIDTH])
+                    fscore[neighbor_pos] = neighbor_Fscore
+                    neighbor_astar := AStarTile{
+                        pos=neighbor_pos,
+                        f_score=neighbor_Fscore,
+                    }
+                    //todo if neighbor not in openSet
+                    if includes_item(open_set.queue,neighbor_astar) == false {
+                        priority_queue.push(&open_set,neighbor_astar)
+                    }
+                }
+        }
+    }
+}
+}
+
+includes_item :: proc(arr:[dynamic]$T,item:T) -> bool {
+    for i := 0; i<len(arr); i+=1 {
+        if (arr[i] == item) {
+            return true
+        }
+    }
+    return false
+}
+
+h::proc(node:Tile) -> int{
+    //todo change h based on the tile type
+    return 1
+}
+
+distance :: proc(a:Tile,b:Tile) -> int {
+   return auto_cast (abs(a.pos.x-b.pos.x) + abs(a.pos.y -b.pos.y))
+}
 
 random_walk:: proc() -> [WORLD_TILE_AMOUNT]Tile {
    	tiles := [WORLD_HEIGHT*WORLD_HEIGHT]Tile{}
@@ -391,8 +547,6 @@ game_force_restart :: proc() -> bool {
 game_parent_window_size_changed :: proc(w, h: int) {
 	rl.SetWindowSize(i32(w), i32(h))
 }
-
-// CLAY STUFF
 
 error_handler :: proc "c" (errorData: clay.ErrorData) {
     // I had to add this because of the c but I dont know what it means hopefully we have no errors :)
