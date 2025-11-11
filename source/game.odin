@@ -45,6 +45,7 @@ Game_Memory :: struct {
     run:bool,
 	tiles:[WORLD_TILE_AMOUNT]Tile,
 	towers:[127]Tower,//the max pos of i8
+	next_tower_index:i8,
 	current_game_time:f32,
 	gold:i32,
 	game_state:Game_State, // does this work
@@ -66,8 +67,16 @@ tower_placement_state :: enum {
     Archer_Tower,
     Wizard_Tower,
 }
+tower_place_status :: enum {
+    no_status,
+    success,
+    tower_already_on_tile,
+    cant_place_on_tower,
+    no_tile,
+}
 Level :: struct {
     tower_placement_state:tower_placement_state,
+    failed_to_place_flag:tower_place_status, // failed to place a tower use this to trigger sfx or animation
 }
 Simulation :: struct {}
 Wave_Cutscene :: struct {}
@@ -170,6 +179,14 @@ update :: proc() {
 
             if rl.IsMouseButtonPressed(.LEFT) {
                 fmt.printfln("placing archer tower")
+                try_place_tower( Tower{
+                    radius=2,
+                    cost=20,
+                    type = Archer_Tower{
+                        20,
+                        20,
+                    },
+                })
             }
         case.Wizard_Tower:
             if rl.IsKeyPressed(.ONE){
@@ -179,6 +196,14 @@ update :: proc() {
             }
             if rl.IsMouseButtonPressed(.LEFT) {
                 fmt.printfln("placing wizzard tower")
+                try_place_tower(Tower{
+                    radius=1,
+                    cost=50,
+                    type = Wizard_Tower{
+                        dammage=50,
+                        speed=10,
+                    },
+                })
             }
         }
 
@@ -193,6 +218,29 @@ update :: proc() {
 	if rl.IsKeyPressed(.ESCAPE) {
 		g.run = false
 	}
+}
+
+try_place_tower :: proc(tower:Tower) -> tower_place_status {
+    tower := tower // explicet clone of tower do we want a clone here
+    //todo find what tile to check
+    // we may want to do some math to find the closest tile instead of looping
+    // but also protype vibe
+    // could we do mouse pos/ tile size?
+    for i := 0; i<WORLD_TILE_AMOUNT;i +=1 {
+        tile:=&g.tiles[i]
+        mouse_pos := rl.GetScreenToWorld2D(rl.GetMousePosition(), game_camera())
+        if rl.CheckCollisionPointRec(mouse_pos,{auto_cast (tile.x*TILE_SIZE), auto_cast(tile.y * TILE_SIZE),TILE_SIZE,TILE_SIZE}) {
+            if tile.tower_index > 0 {
+                return tower_place_status.tower_already_on_tile // we already have a tower
+            }
+            tower.placed_tile = tile
+            g.towers[g.next_tower_index] = tower
+            tile.tower_index = g.next_tower_index
+            g.next_tower_index +=1
+            return tower_place_status.success
+        }
+    }
+    return tower_place_status.no_tile
 }
 
 draw :: proc() {
@@ -260,6 +308,19 @@ draw_tile :: proc(tile:Tile) {
         rl.DrawRectangle(tile.x*TILE_SIZE, tile.y * TILE_SIZE,TILE_SIZE,TILE_SIZE,rl.BROWN)
     }
     rl.DrawRectangleLines(tile.x*TILE_SIZE, tile.y * TILE_SIZE,TILE_SIZE,TILE_SIZE,rl.BLACK)
+    if tile.tower_index > 0 {
+        draw_tower(tile,tile.tower_index)
+    }
+}
+//todo draw radiuses
+draw_tower :: proc(tile:Tile,tower_index:i8) {
+   tower := g.towers[tower_index]
+     #partial switch t in tower.type { //todo this partial is temporary that way I dont need to pick shapes for all
+    case Archer_Tower:
+        rl.DrawRectangle(tile.x*TILE_SIZE+5, tile.y * TILE_SIZE+5,TILE_SIZE-15,TILE_SIZE-15,rl.DARKBROWN)
+    case Wizard_Tower:
+        rl.DrawRectangle(tile.x*TILE_SIZE+5, tile.y * TILE_SIZE+5,TILE_SIZE-15,TILE_SIZE-15,rl.GRAY)
+    }
 }
 
 game_camera :: proc() -> rl.Camera2D {
