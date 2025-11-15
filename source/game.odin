@@ -1,5 +1,6 @@
 package game
 /*
+import "core:path"
 This file is the starting point of your game.
 
 Some important procedures are:
@@ -140,7 +141,7 @@ setup :: proc() {
 
 	g^ = Game_Memory{
         run=true,
-        tiles=generate_world(5),
+        tiles=random_walk(),
         current_game_time=20.0,
         gold=100,
         game_state=Level{},
@@ -366,15 +367,28 @@ generate_world :: proc(checkpoint_num:int) -> [WORLD_TILE_AMOUNT]Tile {
     // forests lakes etc
 
     // sample random checkpoints make it always ether left to right or top to bottem. then sample at random x and y. add an order to points
+    check_points := make([dynamic][2]int,checkpoint_num)
+    defer delete(check_points)
     for i := 0; i< checkpoint_num; i+=1 {
         // my funtional brain tells me this is bad but my impartive brain says go off twin I see no problems reusing x and y
         x = rl.GetRandomValue(0,WORLD_WIDTH-1)
         y = rl.GetRandomValue(0,WORLD_HEIGHT-1)
         tile_index := x + y * WORLD_WIDTH
         tiles[tile_index].tile_type = .path
+        fmt.println([2]int{auto_cast x,auto_cast y})
+        check_points[i]=[2]int{auto_cast x,auto_cast y}
     }
+    // path,ok := a_star(tiles,check_points[0]).?
+    // defer delete(path)
+    // fmt.println(path)
+    // if !ok do return tiles // early return if a* fails
+    // for i:= 0; i< len(path);i+=1 {
+    //     tile_index := path[i].x + path[i].y * WORLD_WIDTH
+    //     tiles[tile_index].tile_type = .path
+    // }
 
     // use a* to route to checkpoints
+
     return tiles
 }
 
@@ -388,15 +402,19 @@ min_compare :: proc(a:AStarTile,b:AStarTile) -> bool {
     return a.f_score > b.f_score // make this a min heap
 }
 
-swap:: proc(q: []$T, i, j: int) {
-    tmp := q[i]
-    q[i] = q[t]
-    q[t] = tmp
-}
-a_star :: proc(world:[WORLD_TILE_AMOUNT]Tile,goal:[2]int) {
+// swap:: proc(q: []$T, i, j: int) {
+//     fmt.printfln("running swap")
+//     tmp := q[i]
+//     q[i] = q[t]
+//     q[t] = tmp
+// }
+a_star :: proc(world:[WORLD_TILE_AMOUNT]Tile,goal:[2]int) -> Maybe([dynamic][2]int){
+    fmt.printfln("we are in a*")
+    fmt.print("goal:")
+    fmt.println(goal)
     //use priority queue see if there is a swap implmentaton given
     open_set := priority_queue.Priority_Queue(AStarTile) {}
-    priority_queue.init(&open_set,min_compare,swap)
+    priority_queue.init(&open_set,min_compare,priority_queue.default_swap_proc(AStarTile))
     priority_queue.push(&open_set,AStarTile {
         [2]int{0,0},
         0,
@@ -412,21 +430,67 @@ a_star :: proc(world:[WORLD_TILE_AMOUNT]Tile,goal:[2]int) {
 
     fscore := make(map[[2]int]int)
     defer delete(fscore)
+    fmt.printfln("setup done")
 
     for priority_queue.len(open_set) > 0 {
-        current := priority_queue.pop(&open_set)
-        if current.pos == goal {
-            // todo reconstruct path
-        }
-        for x := 0; x<2; x+=1 {
-            for y := 0; y<2; y+=1 {
+            fmt.printfln("begining pop")
+            current,ok_pop := priority_queue.pop_safe(&open_set)
+            if !ok_pop {
+                return nil
+            }
+            fmt.printfln("pop done")
+            fmt.println(current)
+            if current.pos == goal {
+                // todo reconstruct path
+                fmt.printfln("done path finding :)")
+                path := make([dynamic][2]int)
+                back_track_current := came_from[current]
+                for back_track_current != {0,0} {
+                    append(&path,back_track_current)
+                    back_track_current = came_from[back_track_current] // todo error check here
+                }
+                return path
+            }
+            // this is an infinite loop
+            //      0,+1
+            // -1,0 c +1,0
+            //      0,-1
+            //
+            checks := [4][2]int{{0,1},{0,-1},{-1,0},{1,0}}
+            for i := 0;i<len(checks);i+=1 {
                 current_gscore := gscore[current.pos]
-                tentative_gscore := current_gscore + distance(
-                    world[current.x + current.y * WORLD_WIDTH],
-                    world[(current.x+x) + (current.y + y) * WORLD_WIDTH],
-                )
+                x := checks[i].x
+                y := checks[i].y
+                check_pos := (current.x+x) + (current.y + y) * WORLD_WIDTH
                 neighbor_pos :=[2]int{current.x+x,current.y+y}
+                if neighbor_pos.x <0 || neighbor_pos.y < 0 {
+                    fmt.println("we skip bc negatives")
+                    continue
+                }
+                if abs(x) == abs(y) {
+                    fmt.printf("skip bc corners")
+                    continue
+                }
+                fmt.printfln("%d,%d sub %d %d",x,y,current.x-x,current.y-y)
+                fmt.println(neighbor_pos)
+                if check_pos < 0 || x > WORLD_WIDTH || y > WORLD_HEIGHT || check_pos > WORLD_TILE_AMOUNT-1 || neighbor_pos == current.pos {
+                    fmt.println("we skip bc bounds")
+                    fmt.printfln("%d,%d",x,y)
+                    fmt.println(neighbor_pos)
+                    fmt.println(check_pos)
+                    fmt.println(check_pos > WORLD_TILE_AMOUNT-1)
+                    fmt.println(check_pos < 0)
+                    fmt.println(neighbor_pos == current.pos)
+                    continue // early skip if we are in the negatives
+                }
+                dist := distance(
+                    world[current.x + current.y * WORLD_WIDTH],
+                    world[check_pos],
+                )
+                tentative_gscore := current_gscore + dist
                 neighbor_score,ok := gscore[neighbor_pos]
+
+
                 if tentative_gscore < neighbor_score || ok == false {
                     came_from[neighbor_pos] = current
                     gscore[neighbor_pos] = tentative_gscore
@@ -440,10 +504,14 @@ a_star :: proc(world:[WORLD_TILE_AMOUNT]Tile,goal:[2]int) {
                     if includes_item(open_set.queue,neighbor_astar) == false {
                         priority_queue.push(&open_set,neighbor_astar)
                     }
+                } else {
+                    fmt.println("not adding to queue ")
                 }
-        }
+            }
+        // fmt.println(open_set)
+        // return nil
     }
-}
+    return nil
 }
 
 includes_item :: proc(arr:[dynamic]$T,item:T) -> bool {
@@ -483,36 +551,78 @@ random_walk:: proc() -> [WORLD_TILE_AMOUNT]Tile {
         }
         x+=1
     }
-    pos := [2]int{0,0}
+    pos := [2]int{0,WORLD_HEIGHT/2}
     path := make([dynamic][2]int)
+    append(&path,pos)
     defer delete(path)
-    last_roll:i32 = 1 // we set as 1 because we know we dont want to go in the -1 dir.
+    heading := [2]int{1,0}
+    moves_in_pos := 0
     for pos.x < WORLD_WIDTH-1 && pos.y < WORLD_HEIGHT-1 {
-        choice := rl.GetRandomValue(0,4)
-        for choice == last_roll {
-            choice = rl.GetRandomValue(0,4)
+        if moves_in_pos < 2 {
+            moves_in_pos+=1
+            if pos.x + heading.x < 0 || pos.y+heading.y < 0 {
+                heading = [2]int{1,0}
+                moves_in_pos=0
+                continue
+            }
+            pos.x += heading.x
+            pos.y += heading.y
+            append(&path,pos)
+            continue
         }
-        last_roll = choice // we know that we dont get dupes
+        choice := rl.GetRandomValue(0,4)
+        fmt.printfln("choice %d",choice)
         switch choice {
         case 0:
-            pos.x +=1
+            fallthrough
         case 1:
-            pos.x -=1
+            fallthrough
         case 2:
-            pos.y += 1
+            fallthrough
         case 3:
-            pos.y -= 1
-        } // could do 0 and 3 because no going same direction
-        if pos.x < 0 {
-            pos.x = 0
-        }
-        if pos.y < 0 {
-            pos.y = 0
-        }
-        append(&path,pos)
+            if pos.x + heading.x >= 0 && pos.y+heading.y >=0 {
+                pos.x += heading.x
+                pos.y += heading.y
+                fmt.printfln("pos:%d,%d,heading %d,%d",pos.x,pos.y,heading.x,heading.y)
+                moves_in_pos+=1
+            } else {
+                // pick new heading
+                heading = [2]int{1,0}
+                moves_in_pos=0
+            }
+        case 4:
+            last_heading := heading
+            // todo simplify this
+            for last_heading == heading {
+                heading_choice := rl.GetRandomValue(1,3)
 
+                switch heading_choice {
+                case 1:
+                    heading = [2]int{1,0}
+                case 2:
+                    prop_heading := [2]int{0,1}
+
+                    if last_heading.y - prop_heading.y != 0 {
+                        heading = prop_heading
+                    } else {
+                        heading = [2]int{1,0}
+                        break
+                    }
+                case 3:
+                    prop_heading := [2]int{0,-1}
+                    if last_heading.y + prop_heading.y != 0 {
+                        fmt.printfln("gaming")
+                        heading = prop_heading
+                    } else {
+                        heading = [2]int{1,0}
+                        break
+                    }
+                }
+                moves_in_pos=0
+            }
+        } // could do 0 and 3 because no going same direction
+        append(&path,pos)
     }
-    fmt.printf("%d",len(path))
     //todo apply the path to the tiles
     for i := 0; i< len(path);i+=1 {
         tile := path[i]
