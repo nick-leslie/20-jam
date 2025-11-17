@@ -38,10 +38,11 @@ import clay "libs/clay"
 import "core:container/priority_queue"
 PIXEL_WINDOW_HEIGHT :: TILE_SIZE * 20
 
-WORLD_WIDTH  :: 25
-WORLD_HEIGHT :: 25
+WORLD_WIDTH  :: 30
+WORLD_HEIGHT :: 20
 WORLD_TILE_AMOUNT  :: WORLD_HEIGHT * WORLD_WIDTH
 TILE_SIZE :: 32
+PATH_START_POS :: [2]int{0,WORLD_HEIGHT/2}
 Game_Memory :: struct {
     run:bool,
 	tiles:[WORLD_TILE_AMOUNT]Tile,
@@ -89,10 +90,16 @@ Tile :: struct {
     tile_type:Tile_Type,
 }
 
-Tile_Type :: enum {
-    path,
-    grass,
+Tile_Type :: union {
+    Path,
+    Grass,
 }
+
+Path :: struct {
+    next_tile:[2]int,
+}
+
+Grass :: struct {}
 
 // should we make this a mega struct? would that allow for more imergent gameplay
 Tower :: struct {
@@ -209,8 +216,8 @@ update :: proc() {
         }
 
 	case Simulation:
-	    fmt.printfln("in simulation")
-		//we need to simulate all of the wave in one shot
+
+	    //we need to simulate all of the wave in one shot
 	case Wave_Cutscene:
         fmt.printfln("cutscene")
         // fmt.printf("")
@@ -302,10 +309,10 @@ layout_game_ui :: proc() ->  clay.ClayArray(clay.RenderCommand) {
 }
 
 draw_tile :: proc(tile:Tile) {
-    switch tile.tile_type {
-    case .grass:
+    switch type in tile.tile_type {
+    case Grass:
         rl.DrawRectangle(tile.x*TILE_SIZE, tile.y * TILE_SIZE,TILE_SIZE,TILE_SIZE,rl.GREEN)
-    case .path:
+    case Path:
         rl.DrawRectangle(tile.x*TILE_SIZE, tile.y * TILE_SIZE,TILE_SIZE,TILE_SIZE,rl.BROWN)
     }
     rl.DrawRectangleLines(tile.x*TILE_SIZE, tile.y * TILE_SIZE,TILE_SIZE,TILE_SIZE,rl.BLACK)
@@ -345,7 +352,7 @@ ui_camera :: proc() -> rl.Camera2D {
 //
 
 generate_world :: proc(/* checkpoint_num:int*/ min_moves_in_dir:int) -> [WORLD_TILE_AMOUNT]Tile {
-   	tiles := [WORLD_HEIGHT*WORLD_HEIGHT]Tile{}
+   	tiles := [WORLD_TILE_AMOUNT]Tile{}
     x:i32 = 0
     y:i32 = 0
     for i:i32 = 0; i < WORLD_TILE_AMOUNT; i +=1 {
@@ -359,7 +366,7 @@ generate_world :: proc(/* checkpoint_num:int*/ min_moves_in_dir:int) -> [WORLD_T
             y=y,
             sprite_offset=0,
             tower_index=-1,
-            tile_type=.grass,
+            tile_type=Grass{},
         }
         x+=1
     }
@@ -535,9 +542,8 @@ distance :: proc(a:Tile,b:Tile) -> int {
 }
 
 random_walk:: proc(world:^[WORLD_TILE_AMOUNT]Tile,min_moves_in_dir:int) {
-    pos := [2]int{0,WORLD_HEIGHT/2}
-    path := make(map[[2]int]bool)
-    path[pos] = true
+    pos := PATH_START_POS
+    path := make(map[[2]int]Path)
     defer delete(path)
     heading := [2]int{1,0}
     moves_in_pos := 0
@@ -590,14 +596,22 @@ random_walk:: proc(world:^[WORLD_TILE_AMOUNT]Tile,min_moves_in_dir:int) {
             heading = [2]int{1,0}
             moves_in_pos = 0
         }
+
+        // we do the creation here
+        path[pos] = Path {
+            next_tile = pos+heading,
+        }
         pos += heading
         moves_in_pos +=1
-        path[pos] = true
+    }
+    // at the last tile we set the next to self
+    path[pos] = Path {
+        next_tile = pos,
     }
     // //todo apply the path to the tiles
     for tile in path {
         index := tile.x+tile.y*WORLD_WIDTH
-        world[index].tile_type = .path
+        world[index].tile_type = path[tile]
     }
 }
 
