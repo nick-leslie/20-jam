@@ -141,7 +141,7 @@ setup :: proc() {
 
 	g^ = Game_Memory{
         run=true,
-        tiles=random_walk(),
+        tiles=generate_world(3),
         current_game_time=20.0,
         gold=100,
         game_state=Level{},
@@ -344,7 +344,7 @@ ui_camera :: proc() -> rl.Camera2D {
 //
 //
 
-generate_world :: proc(checkpoint_num:int) -> [WORLD_TILE_AMOUNT]Tile {
+generate_world :: proc(/* checkpoint_num:int*/ min_moves_in_dir:int) -> [WORLD_TILE_AMOUNT]Tile {
    	tiles := [WORLD_HEIGHT*WORLD_HEIGHT]Tile{}
     x:i32 = 0
     y:i32 = 0
@@ -366,18 +366,20 @@ generate_world :: proc(checkpoint_num:int) -> [WORLD_TILE_AMOUNT]Tile {
     // start with wave funtion collaps to gennerate surounding world
     // forests lakes etc
 
+
+    random_walk(&tiles,3)
     // sample random checkpoints make it always ether left to right or top to bottem. then sample at random x and y. add an order to points
-    check_points := make([dynamic][2]int,checkpoint_num)
-    defer delete(check_points)
-    for i := 0; i< checkpoint_num; i+=1 {
-        // my funtional brain tells me this is bad but my impartive brain says go off twin I see no problems reusing x and y
-        x = rl.GetRandomValue(0,WORLD_WIDTH-1)
-        y = rl.GetRandomValue(0,WORLD_HEIGHT-1)
-        tile_index := x + y * WORLD_WIDTH
-        tiles[tile_index].tile_type = .path
-        fmt.println([2]int{auto_cast x,auto_cast y})
-        check_points[i]=[2]int{auto_cast x,auto_cast y}
-    }
+    // check_points := make([dynamic][2]int,checkpoint_num)
+    // defer delete(check_points)
+    // for i := 0; i< checkpoint_num; i+=1 {
+    //     // my funtional brain tells me this is bad but my impartive brain says go off twin I see no problems reusing x and y
+    //     x = rl.GetRandomValue(0,WORLD_WIDTH-1)
+    //     y = rl.GetRandomValue(0,WORLD_HEIGHT-1)
+    //     tile_index := x + y * WORLD_WIDTH
+    //     tiles[tile_index].tile_type = .path
+    //     fmt.println([2]int{auto_cast x,auto_cast y})
+    //     check_points[i]=[2]int{auto_cast x,auto_cast y}
+    // }
     // path,ok := a_star(tiles,check_points[0]).?
     // defer delete(path)
     // fmt.println(path)
@@ -532,108 +534,71 @@ distance :: proc(a:Tile,b:Tile) -> int {
    return auto_cast (abs(a.pos.x-b.pos.x) + abs(a.pos.y -b.pos.y))
 }
 
-random_walk:: proc() -> [WORLD_TILE_AMOUNT]Tile {
-   	tiles := [WORLD_HEIGHT*WORLD_HEIGHT]Tile{}
-    x:i32 = 0
-    y:i32 = 0
-    for i:i32 = 0; i < WORLD_TILE_AMOUNT; i +=1 {
-        if i % WORLD_WIDTH == 0 {
-            y += 1
-            x = 0
-        }
-        // todo replace with a draw tile
-        tiles[i] = Tile {
-            x=x,
-            y=y,
-            sprite_offset=0,
-            tower_index=-1,
-            tile_type=.grass,
-        }
-        x+=1
-    }
+random_walk:: proc(world:^[WORLD_TILE_AMOUNT]Tile,min_moves_in_dir:int) {
     pos := [2]int{0,WORLD_HEIGHT/2}
-    path := make([dynamic][2]int)
-    append(&path,pos)
+    path := make(map[[2]int]bool)
+    path[pos] = true
     defer delete(path)
     heading := [2]int{1,0}
     moves_in_pos := 0
-    for pos.x < WORLD_WIDTH-1 && pos.y < WORLD_HEIGHT-1 {
-        if moves_in_pos < 2 {
-            moves_in_pos+=1
-            if pos.x + heading.x < 0 || pos.y+heading.y < 0 {
-                heading = [2]int{1,0}
-                moves_in_pos=0
-                continue
-            }
-            pos.x += heading.x
-            pos.y += heading.y
-            append(&path,pos)
-            continue
-        }
-        choice := rl.GetRandomValue(0,4)
-        fmt.printfln("choice %d",choice)
-        switch choice {
-        case 0:
-            fallthrough
-        case 1:
-            fallthrough
-        case 2:
-            fallthrough
-        case 3:
-            if pos.x + heading.x >= 0 && pos.y+heading.y >=0 {
-                pos.x += heading.x
-                pos.y += heading.y
-                fmt.printfln("pos:%d,%d,heading %d,%d",pos.x,pos.y,heading.x,heading.y)
-                moves_in_pos+=1
-            } else {
-                // pick new heading
-                heading = [2]int{1,0}
-                moves_in_pos=0
-            }
-        case 4:
-            last_heading := heading
-            // todo simplify this
-            for last_heading == heading {
-                heading_choice := rl.GetRandomValue(1,3)
 
-                switch heading_choice {
-                case 1:
+    for pos.x < WORLD_WIDTH-1 { // while we have not hit the edge of the world
+        if moves_in_pos >= min_moves_in_dir {
+            choice := rl.GetRandomValue(1,10)
+            switch choice {
+            case 6:
+                fallthrough
+            case 7:
+                fallthrough
+            case 8:
+                fallthrough
+            case 9:
+                fallthrough
+            case 10:
+                // this is the change dir case
+                if heading == {1,0} { // if we are going streight towards the end
+                    u_d_choice := rl.GetRandomValue(0,1)
+                    switch u_d_choice {
+                    case 0:
+                        heading = [2]int{0,1}
+                        moves_in_pos = 0
+                    case 1:
+                        heading = [2]int{0,-1}
+                        moves_in_pos = 0
+                    }
+                } else {
                     heading = [2]int{1,0}
-                case 2:
-                    prop_heading := [2]int{0,1}
-
-                    if last_heading.y - prop_heading.y != 0 {
-                        heading = prop_heading
-                    } else {
-                        heading = [2]int{1,0}
-                        break
-                    }
-                case 3:
-                    prop_heading := [2]int{0,-1}
-                    if last_heading.y + prop_heading.y != 0 {
-                        fmt.printfln("gaming")
-                        heading = prop_heading
-                    } else {
-                        heading = [2]int{1,0}
-                        break
-                    }
+                    moves_in_pos = 0
+                    // todo add a back and then force it so if we run into a path
+                    // u_d_choice := rl.GetRandomValue(0,1)
+                    // switch u_d_choice {
+                    // case 0:
+                    //     heading = [2]int{1,0}
+                    //     moves_in_pos = 0
+                    // case 1:
+                    //     heading = [2]int{-1,0}
+                    //     moves_in_pos = 0
+                    // }
                 }
-                moves_in_pos=0
             }
-        } // could do 0 and 3 because no going same direction
-        append(&path,pos)
-    }
-    //todo apply the path to the tiles
-    for i := 0; i< len(path);i+=1 {
-        tile := path[i]
-        index := tile.x+tile.y*WORLD_WIDTH
-        if index > WORLD_TILE_AMOUNT {
-            fmt.printfln("%d %d %d",tile.x,tile.y,index)
         }
-        tiles[index].tile_type = .path
+        if pos.y + heading.y > WORLD_HEIGHT-1 {
+            heading = [2]int{1,0}
+            moves_in_pos = 0
+        }
+        if pos.y + heading.y < 0 {
+            heading = [2]int{1,0}
+            moves_in_pos = 0
+        }
+        pos += heading
+        moves_in_pos +=1
+        path[pos] = true
     }
-
-    return tiles
+    // //todo apply the path to the tiles
+    for tile in path {
+        index := tile.x+tile.y*WORLD_WIDTH
+        world[index].tile_type = .path
+    }
 }
 
 
